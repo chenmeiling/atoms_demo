@@ -2,7 +2,12 @@ node_modules
 .next
 .git
 .env
+.env.*
 *.db
 *.db-journal
+prisma/*.db
+prisma/*.db-journal
 coverage
 npm-debug.log*
+
+# 必须保留在构建上下文中：package-lock.json、prisma/schema.prisma、prisma/migrations
