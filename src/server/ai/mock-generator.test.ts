@@ -15,4 +15,24 @@ describe("mock schema generator", () => {
     expect(parseAppSchema(modified).success).toBe(true);
     expect(modified.entities[0].fields.some((field) => field.key === "priority")).toBe(true);
   });
+
+  it("字段操作不会把字段名误写为应用名", () => {
+    const current = mockGenerateSchema("做一个任务管理应用", null);
+    const modified = mockGenerateSchema("给任务增加一个‘备注’字段，使用多行文本，非必填。注意不是改任务名称", current);
+    expect(modified.app.title).toBe(current.app.title);
+    expect(modified.entities[0].name).toBe(current.entities[0].name);
+    expect(modified.entities[0].fields.find((field) => field.key === "remark")).toMatchObject({
+      type: "textarea",
+      label: "备注",
+      placeholder: "补充额外信息",
+      required: false,
+    });
+  });
+
+  it("明确重命名应用时才修改 app.title", () => {
+    const current = mockGenerateSchema("做一个任务管理应用", null);
+    const renamed = mockGenerateSchema("把应用名称改成任务管理 Demo", current);
+    expect(renamed.app.title).toBe("任务管理 Demo");
+    expect(renamed.entities[0].name).toBe(current.entities[0].name);
+  });
 });

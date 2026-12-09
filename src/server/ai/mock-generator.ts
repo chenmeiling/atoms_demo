@@ -1,4 +1,5 @@
 import type { AppSchema, AppField } from "@/schemas/app-schema";
+import { isExplicitAppRename } from "@/server/ai/schema-update-guard";
 
 type TemplateName = "task" | "customer" | "order" | "note" | "generic";
 
@@ -126,11 +127,12 @@ function cloneSchema(schema: AppSchema): AppSchema {
   return JSON.parse(JSON.stringify(schema)) as AppSchema;
 }
 
-function extractQuoted(prompt: string): string | null {
-  const quoted = prompt.match(/[“"「']([^”"」']{2,60})[”"」']/);
-  if (quoted?.[1]) return quoted[1].trim();
-  const named = prompt.match(/(?:改名为|标题改为|名称改为|叫)([^\s，。；,.;]{2,60})/);
-  return named?.[1]?.trim() ?? null;
+function extractAppRename(prompt: string): string | null {
+  if (!isExplicitAppRename(prompt)) return null;
+  const named = prompt.match(/(?:改成|改为|修改为|重命名为|命名为|设为|叫|为)\s*["“‘']?([^"”’'，。；,.;\n]{2,60})["”’']?/);
+  if (named?.[1]) return named[1].trim();
+  const quoted = prompt.match(/[“"‘']([^”"’']{2,60})[”"’']/);
+  return quoted?.[1]?.trim() ?? null;
 }
 
 function addField(schema: AppSchema, field: AppField): void {
@@ -143,13 +145,15 @@ function addField(schema: AppSchema, field: AppField): void {
 function modifySchema(schema: AppSchema, prompt: string): AppSchema {
   const next = cloneSchema(schema);
   const entity = next.entities[0];
-  const title = extractQuoted(prompt);
+  const fieldOperation = /(?:字段|属性|列)/.test(prompt)
+    && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(prompt);
+  const title = fieldOperation ? null : extractAppRename(prompt);
   if (title) {
     next.app.title = title;
     next.views[0].title = `${title}列表`;
   }
 
-  const descriptionMatch = prompt.match(/描述(?:改为|改成|为)[：:]?\s*([^\n。；]{2,200})/);
+  const descriptionMatch = fieldOperation ? null : prompt.match(/描述(?:改为|改成|为)[：:]?\s*([^\n。；]{2,200})/);
   if (descriptionMatch?.[1]) next.app.description = descriptionMatch[1].trim();
 
   const wantsAdd = /新增|增加|添加|加一个|加上/.test(prompt);
@@ -186,7 +190,7 @@ function modifySchema(schema: AppSchema, prompt: string): AppSchema {
     }
   }
 
-  if (!title && !descriptionMatch && !wantsAdd && !wantsRemove) {
+  if (!fieldOperation && !title && !descriptionMatch && !wantsAdd && !wantsRemove) {
     next.app.description = `${next.app.description ?? "应用已更新"}（已按最新需求调整）`.slice(0, 200);
   }
 

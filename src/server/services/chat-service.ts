@@ -6,6 +6,7 @@ import { getEntity } from "@/schemas/app-schema";
 import { getPrimaryValue } from "@/schemas/record-schema";
 import { generateAgentDecision } from "@/server/ai/generate-agent-decision";
 import { buildUserSummary } from "@/server/ai/prompts";
+import { validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
 import type { RecordContext } from "@/server/ai/prompts";
 import {
   createRecord,
@@ -70,7 +71,25 @@ async function executeSchemaUpdate(
   decision: AgentDecision,
 ): Promise<ChatResponseDTO> {
   if (!decision.schema) throw new AppError("AGENT_DECISION_FAILED", "结构更新缺少 Schema", { status: 422 });
-  const nextSchema = decision.schema;
+
+  let nextSchema: AppSchema;
+  if (!currentSchema) {
+    nextSchema = decision.schema;
+  } else {
+    const merged = validateAndMergeSchemaUpdate(prompt, currentSchema, decision.schema);
+    if (!merged.ok) {
+      const assistant = await assistantMessage(projectId, merged.reason, "ERROR", { error: merged.reason });
+      return {
+        action: "chat",
+        message: mapMessage(assistant),
+        schemaVersion: null,
+        schema: currentSchema,
+        record: null,
+        error: merged.reason,
+      };
+    }
+    nextSchema = merged.schema;
+  }
 
   const result = await db.$transaction(async (tx) => {
     await tx.schemaVersion.updateMany({

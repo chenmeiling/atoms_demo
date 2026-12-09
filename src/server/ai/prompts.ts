@@ -14,6 +14,7 @@ JSON 必须严格符合以下约束：
 8. views 数组有且仅有 1 个对象，type 固定为 crudList，entityKey 必须与 entity.key 一致，columns 为已存在的字段 key。
 9. primaryField 必须存在于 fields 中。所有 label、description 只作为普通文本展示。
 10. 不要输出任何脚本、事件处理器、样式代码或未知字段。
+11. 基于当前 Schema 修改时，除非用户明确要求重命名应用（如“把应用名称改成 xxx”），否则 app.title、app.description、entities[0].name 必须与当前 Schema 完全一致；字段名不得写入 app.title。
 `;
 
 export function buildSchemaMessages(
@@ -62,7 +63,9 @@ action 规则：
 4. record_delete：用户要求删除某条记录时使用；返回 recordId 或 match，不生成 schema。
 5. query：用户只查询、列出、统计数据时使用；不写入任何数据。
 6. chat：普通对话时使用；只返回 reply。
-严禁因为出现“备注”“状态”“字段值”等词就判断为 schema_update。判断结构变更必须同时出现结构动作和结构对象。`;
+7. schema_update 基于已有 Schema 修改时，必须保持 app.title、app.description、entities[0].name 与当前 Schema 完全一致；只有用户明确说“把应用名称改成 xxx”“修改项目名称为 xxx”“重命名应用为 xxx”时才允许修改 app.title，且只能修改 app.title。
+8. 新增/修改/删除字段请求中，绝对不能把字段名（例如“备注”）写入 app.title；新增字段的 key 必须用英文 snake_case（如 remark、remark_note），用户说“多行文本”时 type 用 textarea，“非必填”时 required 用 false。
+9. 严禁因为出现“备注”“状态”“字段值”等词就判断为 schema_update。判断结构变更必须同时出现结构动作和结构对象。`;
 
   const context = currentSchema
     ? `当前应用 Schema：\n${JSON.stringify(currentSchema)}`
