@@ -1,0 +1,95 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id                     String          @id @default(cuid())
+  name                   String
+  description            String?
+  currentSchemaVersionId String?         @unique
+  currentSchemaVersion   SchemaVersion?  @relation("ProjectCurrentSchema", fields: [currentSchemaVersionId], references: [id], onDelete: SetNull)
+  messages               Message[]
+  schemaVersions         SchemaVersion[] @relation("ProjectSchemas")
+  records                AppRecord[]
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+}
+
+model Message {
+  id              String         @id @default(cuid())
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role            MessageRole
+  kind            MessageKind    @default(CHAT)
+  content         String
+  status          MessageStatus  @default(SUCCESS)
+  error           String?
+  schemaVersionId String?
+  schemaVersion   SchemaVersion? @relation("MessageProducedSchema", fields: [schemaVersionId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+model SchemaVersion {
+  id                 String          @id @default(cuid())
+  projectId          String
+  project            Project         @relation("ProjectSchemas", fields: [projectId], references: [id], onDelete: Cascade)
+  version            Int
+  appSchema          Json
+  status             SchemaStatus    @default(DRAFT)
+  validationError    String?
+  producedByMessages Message[]       @relation("MessageProducedSchema")
+  currentOfProject   Project?        @relation("ProjectCurrentSchema")
+  records            AppRecord[]
+  createdAt          DateTime        @default(now())
+
+  @@unique([projectId, version])
+  @@index([projectId, createdAt])
+}
+
+model AppRecord {
+  id              String         @id @default(cuid())
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  schemaVersionId String?
+  schemaVersion   SchemaVersion? @relation(fields: [schemaVersionId], references: [id], onDelete: SetNull)
+  entityKey       String
+  data            Json
+  status          String         @default("active")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([projectId, entityKey])
+  @@index([projectId, updatedAt])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum MessageKind {
+  GENERATE
+  MODIFY
+  CHAT
+  ERROR
+}
+
+enum MessageStatus {
+  PENDING
+  SUCCESS
+  ERROR
+}
+
+enum SchemaStatus {
+  DRAFT
+  ACTIVE
+  FAILED
+}
