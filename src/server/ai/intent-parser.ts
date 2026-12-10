@@ -1,6 +1,7 @@
 import type { AgentDecision } from "@/schemas/agent-schema";
 import { getEntity, getStatusField, type AppField, type AppSchema } from "@/schemas/app-schema";
 import { mockGenerateSchema } from "@/server/ai/mock-generator";
+import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 
 const schemaPattern = /(字段|属性|列|实体|字段类型|类型|选项|必填|结构|schema)/i;
 const changePattern = /(新增|增加|添加|加上|创建|删除|移除|去掉|修改|更改|改变|调整|改)/;
@@ -79,6 +80,10 @@ function parseRecordMatch(text: string, schema: AppSchema): { title?: string } {
 
 export function buildMockAgentDecision(prompt: string, schema: AppSchema | null): AgentDecision {
   const text = prompt.trim();
+
+  if (detectUnsupportedCapability(text)) {
+    return { action: "unsupported_capability", reply: UNSUPPORTED_CAPABILITY_REPLY };
+  }
 
   if (!schema) {
     return { action: "schema_update", schema: mockGenerateSchema(prompt, null), reply: "已生成应用结构。" };

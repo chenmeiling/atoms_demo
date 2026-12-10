@@ -18,6 +18,26 @@ describe("intent parser", () => {
     expect(decision.data?.status).toBe("todo");
   });
 
+  it("把 2048 游戏请求识别为 unsupported_capability，且不生成 Schema", () => {
+    for (const schema of [null, baseSchema]) {
+      const decision = buildMockAgentDecision(
+        "请使用 React 生成一个可直接运行的 2048 小游戏，支持方向键移动、相同数字合并、分数统计和重新开始，并提供可交互",
+        schema,
+      );
+      expect(decision.action).toBe("unsupported_capability");
+      expect(decision.schema).toBeUndefined();
+      expect(decision.reply).toContain("暂不支持");
+      expect(decision.reply).toContain("结构化数据应用");
+    }
+  });
+
+  it("普通任务管理请求仍正常生成 Schema", () => {
+    const decision = buildMockAgentDecision("做一个任务管理应用，包含标题、说明、截止日期和状态字段", null);
+    expect(decision.action).toBe("schema_update");
+    expect(decision.schema).toBeDefined();
+    expect(decision.schema?.entities[0].key).toBe("task");
+  });
+
   it("只有明确新增字段时才生成新版本", () => {
     const decision = buildMockAgentDecision("增加一个字段", baseSchema);
     expect(decision.action).toBe("schema_update");

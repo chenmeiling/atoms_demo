@@ -7,6 +7,7 @@ import { getPrimaryValue } from "@/schemas/record-schema";
 import { generateAgentDecision } from "@/server/ai/generate-agent-decision";
 import { buildUserSummary } from "@/server/ai/prompts";
 import { validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
+import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 import type { RecordContext } from "@/server/ai/prompts";
 import {
   createRecord,
@@ -210,6 +211,21 @@ async function executeConversationAction(
   };
 }
 
+async function executeUnsupportedCapability(
+  projectId: string,
+  currentSchema: AppSchema | null,
+): Promise<ChatResponseDTO> {
+  const assistant = await assistantMessage(projectId, UNSUPPORTED_CAPABILITY_REPLY, "CHAT");
+  return {
+    action: "unsupported_capability",
+    message: mapMessage(assistant),
+    schemaVersion: null,
+    schema: currentSchema,
+    record: null,
+    error: null,
+  };
+}
+
 function executeDecision(
   projectId: string,
   prompt: string,
@@ -217,6 +233,9 @@ function executeDecision(
   decision: AgentDecision,
 ): Promise<ChatResponseDTO> {
   return Promise.resolve().then(() => {
+    if (detectUnsupportedCapability(prompt) || decision.action === "unsupported_capability") {
+      return executeUnsupportedCapability(projectId, currentSchema);
+    }
     if (decision.action === "schema_update") {
       return executeSchemaUpdate(projectId, prompt, currentSchema, decision);
     }
@@ -323,6 +342,9 @@ export async function handleChatMessage(
   });
 
   if (!decisionResult.ok) {
+    if (detectUnsupportedCapability(input.content)) {
+      return executeUnsupportedCapability(projectId, currentSchema);
+    }
     return createFailure(projectId, action, formatError(decisionResult.error), currentSchema, false);
   }
 

@@ -8,6 +8,7 @@ export const agentActions = [
   "record_delete",
   "query",
   "chat",
+  "unsupported_capability",
 ] as const;
 
 export const agentActionSchema = z.enum(agentActions);

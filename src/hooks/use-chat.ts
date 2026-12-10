@@ -30,8 +30,13 @@ export function useChat(projectId: string, initialMessages: MessageDTO[] = []) {
               record_delete: "记录已删除",
               query: "查询完成",
               chat: "已回复",
+              unsupported_capability: "当前 Demo 暂不支持该能力",
             };
-            toast.success(successText[result.action] ?? "操作完成");
+            if (result.action === "unsupported_capability") {
+              toast.info(successText[result.action]);
+            } else {
+              toast.success(successText[result.action] ?? "操作完成");
+            }
           }
           return result;
         })
