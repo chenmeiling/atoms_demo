@@ -76,6 +76,7 @@ export const appSchema = z
       .object({
         title: z.string().trim().min(1).max(60),
         description: z.string().trim().max(200).optional(),
+        pageType: z.enum(["crudList", "game_2048"]).optional(),
       })
       .strict(),
     entities: z.array(appEntitySchema).min(1).max(1),

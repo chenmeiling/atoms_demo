@@ -18,17 +18,34 @@ describe("intent parser", () => {
     expect(decision.data?.status).toBe("todo");
   });
 
-  it("把 2048 游戏请求识别为 unsupported_capability，且不生成 Schema", () => {
+  it("2048 游戏请求生成内置游戏 Schema，不再走能力边界拦截", () => {
     for (const schema of [null, baseSchema]) {
       const decision = buildMockAgentDecision(
         "请使用 React 生成一个可直接运行的 2048 小游戏，支持方向键移动、相同数字合并、分数统计和重新开始，并提供可交互",
         schema,
       );
-      expect(decision.action).toBe("unsupported_capability");
-      expect(decision.schema).toBeUndefined();
-      expect(decision.reply).toContain("暂不支持");
-      expect(decision.reply).toContain("结构化数据应用");
+      expect(decision.action).toBe("schema_update");
+      expect(decision.schema?.app.pageType).toBe("game_2048");
+      expect(decision.schema?.entities[0].key).toBe("game_2048");
     }
+  });
+
+  it("其他自定义游戏仍被 unsupported_capability 拦截", () => {
+    const decision = buildMockAgentDecision("做一个贪吃蛇游戏页面", baseSchema);
+    expect(decision.action).toBe("unsupported_capability");
+    expect(decision.schema).toBeUndefined();
+  });
+
+  it("已有 Schema 时，客户线索管理请求重建为客户线索 Schema", () => {
+    const decision = buildMockAgentDecision("帮我管理客户线索，要有公司、邮箱和跟进状态", baseSchema);
+    expect(decision.action).toBe("schema_update");
+    expect(decision.schema).toBeDefined();
+    expect(decision.schema?.app.title).toBe("客户线索管理");
+    const labels = decision.schema?.entities[0].fields.map((field) => field.label) ?? [];
+    expect(labels).toContain("所属公司");
+    expect(labels).toContain("联系邮箱");
+    expect(labels).toContain("跟进状态");
+    expect(decision.schema?.views[0].columns).toContain("email");
   });
 
   it("普通任务管理请求仍正常生成 Schema", () => {
@@ -36,6 +53,13 @@ describe("intent parser", () => {
     expect(decision.action).toBe("schema_update");
     expect(decision.schema).toBeDefined();
     expect(decision.schema?.entities[0].key).toBe("task");
+  });
+
+  it("多轮字段修改不会被误判为重新生成应用", () => {
+    const decision = buildMockAgentDecision("增加一个备注字段，使用多行文本，非必填", schemaWithRemark);
+    expect(decision.action).toBe("schema_update");
+    expect(decision.schema?.app.title).toBe(baseSchema.app.title);
+    expect(decision.schema?.entities[0].fields.some((field) => field.key === "remark")).toBe(true);
   });
 
   it("只有明确新增字段时才生成新版本", () => {

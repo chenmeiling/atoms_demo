@@ -62,7 +62,7 @@ function createTemplate(name: TemplateName): AppSchema {
           statusField("status", "跟进状态", [["lead", "新线索"], ["contacted", "已联系"], ["won", "已成交"]]),
         ],
       }],
-      views: [{ type: "crudList", entityKey: "customer", title: "客户列表", columns: ["name", "company", "status"] }],
+      views: [{ type: "crudList", entityKey: "customer", title: "客户列表", columns: ["name", "company", "email", "status"] }],
     };
   }
 

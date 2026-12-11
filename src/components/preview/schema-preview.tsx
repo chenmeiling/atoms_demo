@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { MonitorPlay } from "lucide-react";
+import { Game2048 } from "@/components/games/game-2048";
 import { CrudRenderer } from "@/components/preview/crud-renderer";
 import { EmptyState } from "@/components/common/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +19,12 @@ export function SchemaPreview({
   refreshKey: number;
   onRecordsChange: (count: number) => void;
 }) {
+  const isGame = schema?.app.pageType === "game_2048";
+
+  useEffect(() => {
+    if (isGame) onRecordsChange(0);
+  }, [isGame, onRecordsChange]);
+
   if (!schema) {
     return (
       <EmptyState
@@ -42,12 +50,16 @@ export function SchemaPreview({
         </div>
         <Badge variant="default">Schema v{version ?? schema.version}</Badge>
       </div>
-      <CrudRenderer
-        schema={schema}
-        projectId={projectId}
-        refreshKey={refreshKey}
-        onRecordsChange={onRecordsChange}
-      />
+      {isGame ? (
+        <Game2048 />
+      ) : (
+        <CrudRenderer
+          schema={schema}
+          projectId={projectId}
+          refreshKey={refreshKey}
+          onRecordsChange={onRecordsChange}
+        />
+      )}
     </div>
   );
 }

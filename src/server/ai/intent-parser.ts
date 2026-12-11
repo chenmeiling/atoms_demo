@@ -2,6 +2,8 @@ import type { AgentDecision } from "@/schemas/agent-schema";
 import { getEntity, getStatusField, type AppField, type AppSchema } from "@/schemas/app-schema";
 import { mockGenerateSchema } from "@/server/ai/mock-generator";
 import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
+import { isAppGenerationRequest } from "@/server/ai/app-generation";
+import { createGame2048Schema, isGame2048Request } from "@/server/ai/game-2048-schema";
 
 const schemaPattern = /(字段|属性|列|实体|字段类型|类型|选项|必填|结构|schema)/i;
 const changePattern = /(新增|增加|添加|加上|创建|删除|移除|去掉|修改|更改|改变|调整|改)/;
@@ -85,8 +87,12 @@ export function buildMockAgentDecision(prompt: string, schema: AppSchema | null)
     return { action: "unsupported_capability", reply: UNSUPPORTED_CAPABILITY_REPLY };
   }
 
-  if (!schema) {
-    return { action: "schema_update", schema: mockGenerateSchema(prompt, null), reply: "已生成应用结构。" };
+  if (isGame2048Request(text)) {
+    return { action: "schema_update", schema: createGame2048Schema(), reply: "已生成 2048 小游戏。" };
+  }
+
+  if (!schema || isAppGenerationRequest(text)) {
+    return { action: "schema_update", schema: mockGenerateSchema(text, null), reply: "已生成应用结构。" };
   }
 
   if (schemaPattern.test(text) && changePattern.test(text)) {

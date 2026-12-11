@@ -6,6 +6,9 @@ import { getEntity } from "@/schemas/app-schema";
 import { getPrimaryValue } from "@/schemas/record-schema";
 import { generateAgentDecision } from "@/server/ai/generate-agent-decision";
 import { buildUserSummary } from "@/server/ai/prompts";
+import { mockGenerateSchema } from "@/server/ai/mock-generator";
+import { isAppGenerationRequest } from "@/server/ai/app-generation";
+import { createGame2048Schema, isGame2048Request } from "@/server/ai/game-2048-schema";
 import { validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
 import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 import type { RecordContext } from "@/server/ai/prompts";
@@ -330,7 +333,21 @@ export async function handleChatMessage(
     .then((decision) => ({ ok: true as const, decision }))
     .catch((error: unknown) => ({ ok: false as const, error: toAppError(error) }));
 
-  const action: AgentAction = decisionResult.ok ? decisionResult.decision.action : "chat";
+  const rawDecision = decisionResult.ok ? decisionResult.decision : null;
+  const game2048 = isGame2048Request(input.content);
+  const decision: AgentDecision | null =
+    rawDecision &&
+    (isAppGenerationRequest(input.content) || game2048) &&
+    !detectUnsupportedCapability(input.content) &&
+    (rawDecision.action !== "schema_update" || !rawDecision.schema)
+      ? {
+          action: "schema_update",
+          schema: game2048 ? createGame2048Schema() : mockGenerateSchema(input.content, null),
+          reply: game2048 ? "已生成 2048 小游戏。" : "已生成应用结构。",
+        }
+      : rawDecision;
+
+  const action: AgentAction = decision?.action ?? "chat";
   await db.message.create({
     data: {
       projectId,
@@ -348,7 +365,11 @@ export async function handleChatMessage(
     return createFailure(projectId, action, formatError(decisionResult.error), currentSchema, false);
   }
 
-  return executeDecision(projectId, input.content, currentSchema, decisionResult.decision)
+  if (!decision) {
+    return createFailure(projectId, action, "操作意图解析失败，请更明确地描述需求", currentSchema, false);
+  }
+
+  return executeDecision(projectId, input.content, currentSchema, decision)
     .then((value) => ({ ok: true as const, value }))
     .catch((error: unknown) => {
       const appError = toAppError(error);

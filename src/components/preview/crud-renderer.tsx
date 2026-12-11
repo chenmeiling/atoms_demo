@@ -51,25 +51,25 @@ export function CrudRenderer({
     if (!loading && !error) onRecordsChange(records.length);
   }, [records.length, loading, error, onRecordsChange]);
 
-  const handleCreate = (data: Record<string, unknown>) => {
+  const handleCreate = async (data: Record<string, unknown>) => {
     setSubmitting(true);
-    create(data)
-      .then(() => setFormKey((key) => key + 1))
-      .catch((reason: unknown) =>
-        toast.error(reason instanceof ClientApiError ? reason.message : "新增记录失败"),
-      )
-      .finally(() => setSubmitting(false));
+    try {
+      await create(data);
+      setFormKey((key) => key + 1);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleUpdate = (data: Record<string, unknown>) => {
+  const handleUpdate = async (data: Record<string, unknown>) => {
     if (!editing) return;
     setSubmitting(true);
-    update(editing.id, { data })
-      .then(() => setEditing(null))
-      .catch((reason: unknown) =>
-        toast.error(reason instanceof ClientApiError ? reason.message : "更新记录失败"),
-      )
-      .finally(() => setSubmitting(false));
+    try {
+      await update(editing.id, { data });
+      setEditing(null);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleStatusChange = (record: AppRecordDTO, status: string) => {

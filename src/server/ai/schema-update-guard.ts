@@ -1,4 +1,6 @@
 import type { AppSchema } from "@/schemas/app-schema";
+import { isAppGenerationRequest } from "@/server/ai/app-generation";
+import { isGame2048Request } from "@/server/ai/game-2048-schema";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -42,7 +44,12 @@ export function validateAndMergeSchemaUpdate(
 ): SchemaUpdateGuardResult {
   const fieldOperation = isFieldOperation(prompt);
   const explicitRename = isExplicitAppRename(prompt);
+  const generatingNewApp = isAppGenerationRequest(prompt) || isGame2048Request(prompt);
   const addedLabels = extractAddedFieldLabels(prompt);
+
+  if (generatingNewApp) {
+    return { ok: true, schema: clone(candidate) };
+  }
 
   if (candidate.app.title !== current.app.title && !explicitRename) {
     const pollutedByField = addedLabels.includes(candidate.app.title) ||
