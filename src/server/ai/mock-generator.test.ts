@@ -35,4 +35,21 @@ describe("mock schema generator", () => {
     expect(renamed.app.title).toBe("任务管理 Demo");
     expect(renamed.entities[0].name).toBe(current.entities[0].name);
   });
+
+  it("重命名与新增指定字段同时发生时两者都完整落地", () => {
+    const current = mockGenerateSchema("做一个 HR复测待办应用", null);
+    const modified = mockGenerateSchema(
+      "把应用名称改成‘周五验收任务板’，并增加一个‘验收备注’多行文本字段，保留原有任务及状态。",
+      current,
+    );
+
+    expect(modified.app.title).toBe("周五验收任务板");
+    expect(modified.app.description).toBe(current.app.description);
+    expect(modified.entities[0].name).toBe(current.entities[0].name);
+    const field = modified.entities[0].fields.find((item) => item.label === "验收备注");
+    expect(field).toMatchObject({ type: "textarea", required: false });
+    expect(field?.key).toMatch(/^[a-z][a-z0-9_]*$/);
+    expect(modified.views[0].columns).toContain(field?.key);
+    expect(parseAppSchema(modified).success).toBe(true);
+  });
 });

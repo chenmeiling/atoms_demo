@@ -24,6 +24,7 @@ const hoisted = vi.hoisted(() => ({
     schemaVersionId: string | null;
     createdAt: Date;
   }[],
+  projectUpdate: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/db", () => {
@@ -46,7 +47,10 @@ vi.mock("@/lib/db", () => {
         createdAt: new Date("2026-12-01T00:00:00.000Z"),
         updatedAt: new Date("2026-12-01T00:00:00.000Z"),
       })),
-      update: vi.fn(async () => ({})),
+      update: vi.fn(async (args: { data: Record<string, unknown> }) => {
+        hoisted.projectUpdate = args.data;
+        return {};
+      }),
     },
     appRecord: {
       findMany: vi.fn(async () => []),
@@ -83,7 +87,12 @@ vi.mock("@/lib/db", () => {
         hoisted.versions.push(version);
         return version;
       }),
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async () => {
+        for (const version of hoisted.versions) {
+          if (version.status === "ACTIVE") version.status = "DRAFT";
+        }
+        return { count: 1 };
+      }),
     },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
@@ -115,6 +124,7 @@ describe("chat service schema generation", () => {
       createdAt: new Date("2026-12-01T00:00:00.000Z"),
     }];
     hoisted.messages = [];
+    hoisted.projectUpdate = null;
   });
 
   it("客户线索管理请求创建新版本并写回 schemaVersionId", async () => {
@@ -127,6 +137,26 @@ describe("chat service schema generation", () => {
     expect(result.message.content).toContain("客户线索管理");
     expect(result.message.content).not.toBe("我已收到你的需求。");
     expect(hoisted.versions).toHaveLength(2);
+    expect(hoisted.projectUpdate?.name).toBeUndefined();
+  });
+
+  it("重命名与新增字段复合请求创建新版本并返回精确结果", async () => {
+    const result = await handleChatMessage("p1", {
+      content: "把应用名称改成‘周五验收任务板’，并增加一个‘验收备注’多行文本字段，保留原有任务及状态。",
+    });
+
+    expect(result.action).toBe("schema_update");
+    expect(result.schema?.app.title).toBe("周五验收任务板");
+    const field = result.schema?.entities[0].fields.find((item) => item.label === "验收备注");
+    expect(field?.type).toBe("textarea");
+    expect(result.schema?.views[0].columns).toContain(field?.key);
+    expect(result.schemaVersion?.version).toBe(2);
+    expect(result.message.schemaVersionId).toBe("v-2");
+    expect(result.message.content).toContain("周五验收任务板");
+    expect(hoisted.versions).toHaveLength(2);
+    expect(hoisted.versions[1].status).toBe("ACTIVE");
+    expect(hoisted.versions[0].status).toBe("DRAFT");
+    expect(hoisted.projectUpdate?.name).toBe("周五验收任务板");
   });
 
   it("模型只返回确认语时兜底生成，不作为成功 chat 处理", async () => {
@@ -138,6 +168,39 @@ describe("chat service schema generation", () => {
     expect(result.schemaVersion).not.toBeNull();
     expect(result.message.schemaVersionId).not.toBeNull();
     expect(result.message.content).not.toBe("我已收到你的需求。");
+  });
+
+  it("中文引号复合指令创建版本并返回一致的项目标题与字段", async () => {
+    const result = await handleChatMessage("p1", {
+      content: "把应用名称改成“周五验收任务板”，并增加一个“验收备注”多行文本字段，保留原有任务及状态。",
+    });
+
+    expect(result.action).toBe("schema_update");
+    expect(result.schema?.app.title).toBe("周五验收任务板");
+    expect(result.schema?.entities[0].fields.find((item) => item.label === "验收备注")?.type).toBe("textarea");
+    expect(result.schemaVersion?.version).toBe(2);
+    expect(result.message.schemaVersionId).toBe("v-2");
+    expect(hoisted.projectUpdate?.name).toBe("周五验收任务板");
+    expect(hoisted.versions).toHaveLength(2);
+    expect(hoisted.versions[1].status).toBe("ACTIVE");
+  });
+
+  it("字段名不匹配时拒绝成功且不创建版本", async () => {
+    hoisted.decision = {
+      action: "schema_update",
+      schema: mockGenerateSchema("增加一个‘备注’字段", hoisted.versions[0].appSchema as never),
+      reply: "",
+    };
+
+    const result = await handleChatMessage("p1", {
+      content: "增加一个“验收备注”多行文本字段",
+    });
+
+    expect(result.action).toBe("chat");
+    expect(result.schemaVersion).toBeNull();
+    expect(result.message.schemaVersionId).toBeNull();
+    expect(result.error).toContain("验收备注");
+    expect(hoisted.versions).toHaveLength(1);
   });
 
   it("2048 游戏请求创建内置游戏版本，不再是能力边界提示", async () => {

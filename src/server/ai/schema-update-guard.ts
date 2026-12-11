@@ -1,36 +1,24 @@
 import type { AppSchema } from "@/schemas/app-schema";
 import { isAppGenerationRequest } from "@/server/ai/app-generation";
 import { isGame2048Request } from "@/server/ai/game-2048-schema";
+import { extractAllAddedFieldLabels, extractAppRenameTarget } from "@/server/ai/instruction-parser";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-const APP_RENAME_PATTERN =
-  /(?:把|将|给)?\s*(?:应用|项目)(?:名称|名字|标题)?\s*(?:改成|改为|修改为|重命名为|命名为|设为|叫|为)\s*["“‘']?([^"”’'，。；,.;\n]{1,60})["”’']?|(?:重命名|改名)(?:应用|项目)(?:名称|名字)?\s*(?:为|成)\s*["“‘']?([^"”’'，。；,.;\n]{1,60})["”’']?/;
-
-const DESCRIPTION_CHANGE_PATTERN = /(?:应用|项目)?描述\s*(?:改成|改为|修改为)\s*["“‘']?([^"”’'，。；,.;\n]{2,200})["”’']?/;
+const DESCRIPTION_CHANGE_PATTERN = /(?:应用|项目)?描述\s*(?:改成|改为|修改为)\s*["“‘'《「]?([^"”’'》」，。；,.;\n]{2,200})["”’'》」]?/;
 
 export function isFieldOperation(prompt: string): boolean {
   return /(?:字段|属性|列)/.test(prompt) && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(prompt);
 }
 
 export function isExplicitAppRename(prompt: string): boolean {
-  return APP_RENAME_PATTERN.test(prompt);
+  return extractAppRenameTarget(prompt) !== null;
 }
 
 export function extractAddedFieldLabels(prompt: string): string[] {
-  const labels: string[] = [];
-  const patterns = [
-    /(?:新增|增加|添加|加上)\s*(?:一个|个|一条)?\s*["“‘']\s*([^”’'"\s，。；,.;]{1,20})\s*["”’']\s*字段/g,
-    /(?:新增|增加|添加|加上)\s*(?:一个|个|一条)?\s*([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9_]{0,19})\s*字段/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of prompt.matchAll(pattern)) {
-      if (match[1]) labels.push(match[1].trim());
-    }
-  }
-  return Array.from(new Set(labels));
+  return extractAllAddedFieldLabels(prompt);
 }
 
 export type SchemaUpdateGuardResult =
@@ -75,8 +63,23 @@ export function validateAndMergeSchemaUpdate(
   next.views[0].columns = clone(candidate.views[0].columns);
 
   if (explicitRename) {
-    next.app.title = candidate.app.title;
-    next.views[0].title = `${candidate.app.title}列表`;
+    const target = extractAppRenameTarget(prompt);
+    if (!target) {
+      return { ok: false, reason: "已拒绝：无法从指令中提取准确的应用名称，请明确写出目标名称后重试。" };
+    }
+    next.app.title = target;
+    next.views[0].title = `${target}列表`;
+  }
+
+  if (addedLabels.length > 0) {
+    const candidateLabels = candidate.entities[0].fields.map((field) => field.label);
+    const missing = addedLabels.filter((label) => !candidateLabels.includes(label));
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        reason: `已拒绝：未能按指令添加字段「${missing.join("、")}」，请换一种说法重试。`,
+      };
+    }
   }
   if (!fieldOperation && DESCRIPTION_CHANGE_PATTERN.test(prompt)) {
     next.app.description = candidate.app.description;

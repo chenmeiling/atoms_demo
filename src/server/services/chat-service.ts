@@ -9,7 +9,7 @@ import { buildUserSummary } from "@/server/ai/prompts";
 import { mockGenerateSchema } from "@/server/ai/mock-generator";
 import { isAppGenerationRequest } from "@/server/ai/app-generation";
 import { createGame2048Schema, isGame2048Request } from "@/server/ai/game-2048-schema";
-import { validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
+import { isExplicitAppRename, isFieldOperation, validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
 import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 import type { RecordContext } from "@/server/ai/prompts";
 import {
@@ -120,7 +120,11 @@ async function executeSchemaUpdate(
     });
     await tx.project.update({
       where: { id: projectId },
-      data: { currentSchemaVersionId: version.id, updatedAt: new Date() },
+      data: {
+        currentSchemaVersionId: version.id,
+        updatedAt: new Date(),
+        ...(isExplicitAppRename(prompt) ? { name: nextSchema.app.title } : {}),
+      },
     });
     return { version, assistant };
   });
@@ -335,14 +339,21 @@ export async function handleChatMessage(
 
   const rawDecision = decisionResult.ok ? decisionResult.decision : null;
   const game2048 = isGame2048Request(input.content);
+  const rebuildApp = isAppGenerationRequest(input.content) || game2048;
+  const schemaRequest =
+    rebuildApp ||
+    isFieldOperation(input.content) ||
+    isExplicitAppRename(input.content);
   const decision: AgentDecision | null =
     rawDecision &&
-    (isAppGenerationRequest(input.content) || game2048) &&
+    schemaRequest &&
     !detectUnsupportedCapability(input.content) &&
     (rawDecision.action !== "schema_update" || !rawDecision.schema)
       ? {
           action: "schema_update",
-          schema: game2048 ? createGame2048Schema() : mockGenerateSchema(input.content, null),
+          schema: game2048
+            ? createGame2048Schema()
+            : mockGenerateSchema(input.content, rebuildApp ? null : currentSchema),
           reply: game2048 ? "已生成 2048 小游戏。" : "已生成应用结构。",
         }
       : rawDecision;

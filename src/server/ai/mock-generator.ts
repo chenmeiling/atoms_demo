@@ -1,5 +1,6 @@
 import type { AppSchema, AppField } from "@/schemas/app-schema";
 import { isExplicitAppRename } from "@/server/ai/schema-update-guard";
+import { extractAddedFieldSpec, extractAppRenameTarget, toSnakeCaseKey } from "@/server/ai/instruction-parser";
 
 type TemplateName = "task" | "customer" | "order" | "note" | "generic";
 
@@ -129,10 +130,7 @@ function cloneSchema(schema: AppSchema): AppSchema {
 
 function extractAppRename(prompt: string): string | null {
   if (!isExplicitAppRename(prompt)) return null;
-  const named = prompt.match(/(?:改成|改为|修改为|重命名为|命名为|设为|叫|为)\s*["“‘']?([^"”’'，。；,.;\n]{2,60})["”’']?/);
-  if (named?.[1]) return named[1].trim();
-  const quoted = prompt.match(/[“"‘']([^”"’']{2,60})[”"’']/);
-  return quoted?.[1]?.trim() ?? null;
+  return extractAppRenameTarget(prompt);
 }
 
 function addField(schema: AppSchema, field: AppField): void {
@@ -147,7 +145,7 @@ function modifySchema(schema: AppSchema, prompt: string): AppSchema {
   const entity = next.entities[0];
   const fieldOperation = /(?:字段|属性|列)/.test(prompt)
     && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(prompt);
-  const title = fieldOperation ? null : extractAppRename(prompt);
+  const title = extractAppRename(prompt);
   if (title) {
     next.app.title = title;
     next.views[0].title = `${title}列表`;
@@ -157,17 +155,26 @@ function modifySchema(schema: AppSchema, prompt: string): AppSchema {
   if (descriptionMatch?.[1]) next.app.description = descriptionMatch[1].trim();
 
   const wantsAdd = /新增|增加|添加|加一个|加上/.test(prompt);
+  const addedSpec = extractAddedFieldSpec(prompt);
   if (wantsAdd) {
-    if (/优先级|priority/.test(prompt)) {
+    if (!addedSpec && /优先级|priority/.test(prompt)) {
       addField(next, statusField("priority", "优先级", [["high", "高"], ["medium", "中"], ["low", "低"]], false));
-    } else if (/负责人|owner|指派/.test(prompt)) {
+    } else if (!addedSpec && /负责人|owner|指派/.test(prompt)) {
       addField(next, { type: "text", key: "owner", label: "负责人", placeholder: "例如：李青", required: false });
-    } else if (/金额|价格|amount/.test(prompt)) {
+    } else if (!addedSpec && /金额|价格|amount/.test(prompt)) {
       addField(next, { type: "number", key: "amount", label: "金额", required: false, min: 0 });
-    } else if (/备注|remark|note/.test(prompt)) {
-      addField(next, { type: "textarea", key: "remark", label: "备注", placeholder: "补充额外信息", required: false });
     } else {
-      addField(next, { type: "text", key: "extra_info", label: "补充信息", placeholder: "输入补充内容", required: false });
+      const label = addedSpec?.label ?? "补充信息";
+      const key = toSnakeCaseKey(label);
+      const placeholder = /备注|remark|note/i.test(label)
+        ? "补充额外信息"
+        : `请输入${label}`;
+      const required = addedSpec ? !addedSpec.optional : false;
+      if (addedSpec?.multiline) {
+        addField(next, { type: "textarea", key, label, placeholder, required });
+      } else {
+        addField(next, { type: "text", key, label, placeholder, required });
+      }
     }
   }
 
