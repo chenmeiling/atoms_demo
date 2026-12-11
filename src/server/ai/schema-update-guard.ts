@@ -1,7 +1,7 @@
 import type { AppSchema } from "@/schemas/app-schema";
 import { isAppGenerationRequest } from "@/server/ai/app-generation";
 import { isGame2048Request } from "@/server/ai/game-2048-schema";
-import { extractAllAddedFieldLabels, extractAppRenameTarget } from "@/server/ai/instruction-parser";
+import { extractAllAddedFieldLabels, extractAppRenameTarget, hasRenameIntent, stripRenameClause } from "@/server/ai/instruction-parser";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -10,11 +10,12 @@ function clone<T>(value: T): T {
 const DESCRIPTION_CHANGE_PATTERN = /(?:应用|项目)?描述\s*(?:改成|改为|修改为)\s*["“‘'《「]?([^"”’'》」，。；,.;\n]{2,200})["”’'》」]?/;
 
 export function isFieldOperation(prompt: string): boolean {
-  return /(?:字段|属性|列)/.test(prompt) && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(prompt);
+  const searchable = stripRenameClause(prompt);
+  return /(?:字段|属性|列)/.test(searchable) && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(searchable);
 }
 
 export function isExplicitAppRename(prompt: string): boolean {
-  return extractAppRenameTarget(prompt) !== null;
+  return hasRenameIntent(prompt);
 }
 
 export function extractAddedFieldLabels(prompt: string): string[] {
@@ -32,7 +33,7 @@ export function validateAndMergeSchemaUpdate(
 ): SchemaUpdateGuardResult {
   const fieldOperation = isFieldOperation(prompt);
   const explicitRename = isExplicitAppRename(prompt);
-  const generatingNewApp = isAppGenerationRequest(prompt) || isGame2048Request(prompt);
+  const generatingNewApp = (isAppGenerationRequest(prompt) || isGame2048Request(prompt)) && !explicitRename;
   const addedLabels = extractAddedFieldLabels(prompt);
 
   if (generatingNewApp) {

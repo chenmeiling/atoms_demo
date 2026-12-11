@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildMockAgentDecision, parseFieldValues } from "@/server/ai/intent-parser";
 import { mockGenerateSchema } from "@/server/ai/mock-generator";
+import { createGame2048Schema } from "@/server/ai/game-2048-schema";
 
 const baseSchema = mockGenerateSchema("做一个任务管理应用", null);
 const schemaWithRemark = mockGenerateSchema("增加一个备注字段", baseSchema);
@@ -28,6 +29,23 @@ describe("intent parser", () => {
       expect(decision.schema?.app.pageType).toBe("game_2048");
       expect(decision.schema?.entities[0].key).toBe("game_2048");
     }
+  });
+
+  it("目标名含 2048 的已有游戏重命名不被误判为生成，标题精确使用目标名", () => {
+    const current = createGame2048Schema();
+    const target = "新增支持2048-整体回归（1211）";
+    const decision = buildMockAgentDecision(`把应用名称改成 “${target}”`, current);
+    expect(decision.action).toBe("schema_update");
+    expect(decision.schema?.app.title).toBe(target);
+    expect(decision.schema?.app.pageType).toBe("game_2048");
+    expect(decision.schema?.entities[0].key).toBe("game_2048");
+  });
+
+  it("空白项目上重命名式 2048 请求也使用目标名构造游戏 Schema", () => {
+    const target = "2048--回归 (1211) Demo";
+    const decision = buildMockAgentDecision(`把应用名称改成 “${target}”`, null);
+    expect(decision.schema?.app.title).toBe(target);
+    expect(decision.schema?.app.pageType).toBe("game_2048");
   });
 
   it("其他自定义游戏仍被 unsupported_capability 拦截", () => {

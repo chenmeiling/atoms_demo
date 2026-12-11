@@ -4,6 +4,7 @@ import { mockGenerateSchema } from "@/server/ai/mock-generator";
 import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 import { isAppGenerationRequest } from "@/server/ai/app-generation";
 import { createGame2048Schema, isGame2048Request } from "@/server/ai/game-2048-schema";
+import { extractAppRenameTarget } from "@/server/ai/instruction-parser";
 
 const schemaPattern = /(字段|属性|列|实体|字段类型|类型|选项|必填|结构|schema)/i;
 const changePattern = /(新增|增加|添加|加上|创建|删除|移除|去掉|修改|更改|改变|调整|改)/;
@@ -87,8 +88,17 @@ export function buildMockAgentDecision(prompt: string, schema: AppSchema | null)
     return { action: "unsupported_capability", reply: UNSUPPORTED_CAPABILITY_REPLY };
   }
 
-  if (isGame2048Request(text)) {
-    return { action: "schema_update", schema: createGame2048Schema(), reply: "已生成 2048 小游戏。" };
+  const renameTarget = extractAppRenameTarget(text);
+  if (isGame2048Request(text) && !(schema && renameTarget)) {
+    return {
+      action: "schema_update",
+      schema: createGame2048Schema(renameTarget ?? undefined),
+      reply: renameTarget ? `已按指令更新应用名称为 ${renameTarget}。` : "已生成 2048 小游戏。",
+    };
+  }
+
+  if (renameTarget && schema) {
+    return { action: "schema_update", schema: mockGenerateSchema(prompt, schema), reply: "应用结构已更新。" };
   }
 
   if (!schema || isAppGenerationRequest(text)) {

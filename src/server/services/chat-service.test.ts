@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentDecision } from "@/schemas/agent-schema";
 import { mockGenerateSchema } from "@/server/ai/mock-generator";
+import { createGame2048Schema } from "@/server/ai/game-2048-schema";
+import { parseStoredSchema } from "@/server/services/mappers";
+import { db } from "@/lib/db";
 
 const hoisted = vi.hoisted(() => ({
   decision: null as AgentDecision | null,
@@ -25,30 +28,31 @@ const hoisted = vi.hoisted(() => ({
     createdAt: Date;
   }[],
   projectUpdate: null as Record<string, unknown> | null,
+  projectName: "Demo",
+  projectUpdateError: null as string | null,
 }));
 
 vi.mock("@/lib/db", () => {
   const db = {
     project: {
-      findUnique: vi.fn(async () => ({
-        id: "p1",
-        name: "Demo",
-        description: null,
-        currentSchemaVersionId: "v1",
-        currentSchemaVersion: {
-          id: "v1",
-          projectId: "p1",
-          version: 1,
-          appSchema: hoisted.versions[0]?.appSchema ?? mockGenerateSchema("生成任务管理应用", null),
-          status: "ACTIVE",
-          validationError: null,
+      findUnique: vi.fn(async () => {
+        const active = hoisted.versions.find((version) => version.status === "ACTIVE") ?? hoisted.versions[0] ?? null;
+        return {
+          id: "p1",
+          name: hoisted.projectName,
+          description: null,
+          currentSchemaVersionId: active?.id ?? null,
+          currentSchemaVersion: active
+            ? { ...active }
+            : null,
           createdAt: new Date("2026-12-01T00:00:00.000Z"),
-        },
-        createdAt: new Date("2026-12-01T00:00:00.000Z"),
-        updatedAt: new Date("2026-12-01T00:00:00.000Z"),
-      })),
+          updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+        };
+      }),
       update: vi.fn(async (args: { data: Record<string, unknown> }) => {
         hoisted.projectUpdate = args.data;
+        if (hoisted.projectUpdateError) throw new Error(hoisted.projectUpdateError);
+        if (typeof args.data.name === "string") hoisted.projectName = args.data.name;
         return {};
       }),
     },
@@ -125,6 +129,8 @@ describe("chat service schema generation", () => {
     }];
     hoisted.messages = [];
     hoisted.projectUpdate = null;
+    hoisted.projectName = "Demo";
+    hoisted.projectUpdateError = null;
   });
 
   it("客户线索管理请求创建新版本并写回 schemaVersionId", async () => {
@@ -214,5 +220,93 @@ describe("chat service schema generation", () => {
     expect(result.message.schemaVersionId).toBe("v-2");
     expect(result.message.content).toContain("2048");
     expect(hoisted.versions).toHaveLength(2);
+  });
+
+  it("已有 2048 应用重命名：Schema、版本、项目标题与响应文案四处精确一致", async () => {
+    hoisted.versions[0].appSchema = createGame2048Schema();
+    const target = "新增支持2048-整体回归（1211）";
+
+    const result = await handleChatMessage("p1", { content: `把应用名称改成 “${target}”` });
+
+    expect(result.action).toBe("schema_update");
+    expect(result.error).toBeNull();
+    expect(result.schema?.app.title).toBe(target);
+    expect(result.schema?.app.pageType).toBe("game_2048");
+    expect(result.schemaVersion?.title).toBe(target);
+    expect(result.message.status).toBe("SUCCESS");
+    expect(result.message.content).toContain(target);
+    expect(result.message.content).not.toContain("把应用名称改成");
+    expect(hoisted.projectUpdate?.name).toBe(target);
+    expect(hoisted.versions).toHaveLength(2);
+    expect(hoisted.versions[1].status).toBe("ACTIVE");
+    expect(hoisted.versions[0].status).toBe("DRAFT");
+  });
+
+  it("重命名后重新拉取项目，顶部名称与当前 Schema 标题仍为目标名", async () => {
+    hoisted.versions[0].appSchema = createGame2048Schema();
+    const target = "新增支持2048-整体回归（1211）";
+    await handleChatMessage("p1", { content: `把应用名称改成 “${target}”` });
+
+    const reloaded = await db.project.findUnique({
+      where: { id: "p1" },
+      include: { currentSchemaVersion: true },
+    });
+    const schema = parseStoredSchema(reloaded?.currentSchemaVersion?.appSchema);
+
+    expect(reloaded?.name).toBe(target);
+    expect(schema?.app.title).toBe(target);
+    expect(schema?.app.pageType).toBe("game_2048");
+  });
+
+  it("含 -- 与中英文括号的 2048 重命名精确持久化", async () => {
+    hoisted.versions[0].appSchema = createGame2048Schema();
+    const target = "2048--回归（1211） Demo";
+
+    const result = await handleChatMessage("p1", { content: `把应用名称改成 “${target}”` });
+
+    expect(result.schema?.app.title).toBe(target);
+    expect(result.schemaVersion?.title).toBe(target);
+    expect(hoisted.projectUpdate?.name).toBe(target);
+    expect(result.schema?.app.pageType).toBe("game_2048");
+  });
+
+  it("2048 复合指令重命名加字段：标题、字段与游戏视图同时生效", async () => {
+    hoisted.versions[0].appSchema = createGame2048Schema();
+    const target = "新增支持2048-整体回归（1211）";
+
+    const result = await handleChatMessage("p1", {
+      content: `把应用名称改成 “${target}”，并增加一个“验收备注”多行文本字段`,
+    });
+
+    expect(result.error).toBeNull();
+    expect(result.schema?.app.title).toBe(target);
+    expect(result.schemaVersion?.title).toBe(target);
+    expect(result.schema?.app.pageType).toBe("game_2048");
+    expect(result.schema?.entities[0].fields.some((field) => field.label === "验收备注")).toBe(true);
+    expect(hoisted.projectUpdate?.name).toBe(target);
+  });
+
+  it("重命名意图但目标名为空时返回 ERROR，不创建版本也不回成功文案", async () => {
+    const result = await handleChatMessage("p1", { content: "把应用名称改成" });
+
+    expect(result.message.status).toBe("ERROR");
+    expect(result.error).toContain("无法从指令中提取");
+    expect(result.schemaVersion).toBeNull();
+    expect(hoisted.versions).toHaveLength(1);
+    expect(hoisted.projectUpdate).toBeNull();
+    expect(result.message.content).not.toContain("已生成");
+    expect(result.message.content).not.toContain("已按需求完成更新");
+  });
+
+  it("项目标题持久化失败时返回 ERROR，不返回成功文案", async () => {
+    hoisted.versions[0].appSchema = createGame2048Schema();
+    hoisted.projectUpdateError = "database write failed";
+
+    const result = await handleChatMessage("p1", { content: "把应用名称改成 “失败测试版”" });
+
+    expect(result.message.status).toBe("ERROR");
+    expect(result.error).toContain("database write failed");
+    expect(result.message.content).not.toContain("已按需求完成更新");
+    expect(result.message.content).not.toContain("已生成");
   });
 });

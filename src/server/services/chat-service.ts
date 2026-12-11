@@ -10,6 +10,7 @@ import { mockGenerateSchema } from "@/server/ai/mock-generator";
 import { isAppGenerationRequest } from "@/server/ai/app-generation";
 import { createGame2048Schema, isGame2048Request } from "@/server/ai/game-2048-schema";
 import { isExplicitAppRename, isFieldOperation, validateAndMergeSchemaUpdate } from "@/server/ai/schema-update-guard";
+import { extractAppRenameTarget } from "@/server/ai/instruction-parser";
 import { detectUnsupportedCapability, UNSUPPORTED_CAPABILITY_REPLY } from "@/server/ai/unsupported-capability";
 import type { RecordContext } from "@/server/ai/prompts";
 import {
@@ -76,6 +77,21 @@ async function executeSchemaUpdate(
 ): Promise<ChatResponseDTO> {
   if (!decision.schema) throw new AppError("AGENT_DECISION_FAILED", "结构更新缺少 Schema", { status: 422 });
 
+  const explicitRename = isExplicitAppRename(prompt);
+  const targetTitle = explicitRename ? extractAppRenameTarget(prompt)?.trim() : null;
+  if (explicitRename && !targetTitle) {
+    const reason = "已拒绝：无法从指令中提取准确的应用名称，请明确写出目标名称后重试。";
+    const assistant = await assistantMessage(projectId, reason, "ERROR", { error: reason });
+    return {
+      action: "chat",
+      message: mapMessage(assistant),
+      schemaVersion: null,
+      schema: currentSchema,
+      record: null,
+      error: reason,
+    };
+  }
+
   let nextSchema: AppSchema;
   if (!currentSchema) {
     nextSchema = decision.schema;
@@ -93,6 +109,19 @@ async function executeSchemaUpdate(
       };
     }
     nextSchema = merged.schema;
+  }
+
+  if (explicitRename && targetTitle && nextSchema.app.title !== targetTitle) {
+    const reason = `已拒绝：应用名称未能写入目标名称「${targetTitle}」，本次未更新任何数据。`;
+    const assistant = await assistantMessage(projectId, reason, "ERROR", { error: reason });
+    return {
+      action: "chat",
+      message: mapMessage(assistant),
+      schemaVersion: null,
+      schema: currentSchema,
+      record: null,
+      error: reason,
+    };
   }
 
   const result = await db.$transaction(async (tx) => {
@@ -123,7 +152,7 @@ async function executeSchemaUpdate(
       data: {
         currentSchemaVersionId: version.id,
         updatedAt: new Date(),
-        ...(isExplicitAppRename(prompt) ? { name: nextSchema.app.title } : {}),
+        ...(explicitRename && targetTitle ? { name: targetTitle } : {}),
       },
     });
     return { version, assistant };
@@ -338,12 +367,11 @@ export async function handleChatMessage(
     .catch((error: unknown) => ({ ok: false as const, error: toAppError(error) }));
 
   const rawDecision = decisionResult.ok ? decisionResult.decision : null;
-  const game2048 = isGame2048Request(input.content);
+  const explicitRename = isExplicitAppRename(input.content);
+  const renameTarget = explicitRename ? extractAppRenameTarget(input.content)?.trim() ?? null : null;
+  const game2048 = isGame2048Request(input.content) && !(Boolean(currentSchema) && explicitRename);
   const rebuildApp = isAppGenerationRequest(input.content) || game2048;
-  const schemaRequest =
-    rebuildApp ||
-    isFieldOperation(input.content) ||
-    isExplicitAppRename(input.content);
+  const schemaRequest = rebuildApp || isFieldOperation(input.content) || explicitRename;
   const decision: AgentDecision | null =
     rawDecision &&
     schemaRequest &&
@@ -352,9 +380,13 @@ export async function handleChatMessage(
       ? {
           action: "schema_update",
           schema: game2048
-            ? createGame2048Schema()
+            ? createGame2048Schema(renameTarget ?? undefined)
             : mockGenerateSchema(input.content, rebuildApp ? null : currentSchema),
-          reply: game2048 ? "已生成 2048 小游戏。" : "已生成应用结构。",
+          reply: game2048
+            ? renameTarget
+              ? `已按指令更新应用名称为 ${renameTarget}。`
+              : "已生成 2048 小游戏。"
+            : "已生成应用结构。",
         }
       : rawDecision;
 

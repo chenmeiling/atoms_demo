@@ -64,14 +64,43 @@ function cleanFieldLabel(label: string): string {
   return cleaned || label;
 }
 
+export function hasRenameIntent(prompt: string): boolean {
+  return RENAME_KEYWORD.test(prompt);
+}
+
 export function extractAppRenameTarget(prompt: string): string | null {
   return valueAfterKeyword(prompt, RENAME_KEYWORD);
 }
 
-export function extractAddedFieldSpec(prompt: string): AddedFieldSpec | null {
-  if (!ADD_KEYWORD.test(prompt)) return null;
+export function stripRenameClause(prompt: string): string {
+  const match = prompt.match(RENAME_KEYWORD);
+  if (!match || match.index === undefined) return prompt;
+  const start = match.index;
+  const rest = prompt.slice(start + match[0].length);
+  const leading = rest.match(/^\s*/)?.[0].length ?? 0;
+  const compact = rest.slice(leading);
 
-  const label = cleanFieldLabel(valueAfterKeyword(prompt, ADD_KEYWORD) ?? "");
+  for (const [open, close] of QUOTE_PAIRS) {
+    if (compact.startsWith(open)) {
+      const end = compact.indexOf(close, open.length);
+      if (end > open.length) {
+        const consumed = leading + end + close.length;
+        return prompt.slice(0, start) + rest.slice(consumed);
+      }
+    }
+  }
+
+  const plain = valueFromRest(rest);
+  const index = plain ? rest.indexOf(plain) : -1;
+  const consumed = plain && index >= 0 ? index + plain.length : leading;
+  return prompt.slice(0, start) + rest.slice(consumed);
+}
+
+export function extractAddedFieldSpec(prompt: string): AddedFieldSpec | null {
+  const searchable = stripRenameClause(prompt);
+  if (!ADD_KEYWORD.test(searchable)) return null;
+
+  const label = cleanFieldLabel(valueAfterKeyword(searchable, ADD_KEYWORD) ?? "");
   if (!label) return null;
 
   return {
@@ -82,10 +111,11 @@ export function extractAddedFieldSpec(prompt: string): AddedFieldSpec | null {
 }
 
 export function extractAllAddedFieldLabels(prompt: string): string[] {
+  const searchable = stripRenameClause(prompt);
   const labels: string[] = [];
   const addPattern = /(?:新增|增加|添加|加上)\s*(?:一个|个|一条)?/g;
-  for (const match of prompt.matchAll(addPattern)) {
-    const rest = prompt.slice((match.index ?? 0) + match[0].length);
+  for (const match of searchable.matchAll(addPattern)) {
+    const rest = searchable.slice((match.index ?? 0) + match[0].length);
     const label = cleanFieldLabel(valueFromRest(rest) ?? "");
     if (label) labels.push(label);
   }

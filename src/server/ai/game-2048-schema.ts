@@ -1,10 +1,11 @@
 import type { AppSchema } from "@/schemas/app-schema";
 
-export function createGame2048Schema(): AppSchema {
+export function createGame2048Schema(title?: string): AppSchema {
+  const appTitle = title?.trim() || "2048 小游戏";
   return {
     version: 1,
     app: {
-      title: "2048 小游戏",
+      title: appTitle,
       description: "方向键合并相同数字，目标 2048",
       pageType: "game_2048",
     },
@@ -20,7 +21,7 @@ export function createGame2048Schema(): AppSchema {
     views: [{
       type: "crudList",
       entityKey: "game_2048",
-      title: "2048 游戏",
+      title: title?.trim() ? `${appTitle}列表` : "2048 游戏",
       columns: ["score", "best"],
     }],
   };

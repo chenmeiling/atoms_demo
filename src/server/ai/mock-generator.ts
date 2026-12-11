@@ -1,6 +1,6 @@
 import type { AppSchema, AppField } from "@/schemas/app-schema";
 import { isExplicitAppRename } from "@/server/ai/schema-update-guard";
-import { extractAddedFieldSpec, extractAppRenameTarget, toSnakeCaseKey } from "@/server/ai/instruction-parser";
+import { extractAddedFieldSpec, extractAppRenameTarget, stripRenameClause, toSnakeCaseKey } from "@/server/ai/instruction-parser";
 
 type TemplateName = "task" | "customer" | "order" | "note" | "generic";
 
@@ -143,8 +143,9 @@ function addField(schema: AppSchema, field: AppField): void {
 function modifySchema(schema: AppSchema, prompt: string): AppSchema {
   const next = cloneSchema(schema);
   const entity = next.entities[0];
-  const fieldOperation = /(?:字段|属性|列)/.test(prompt)
-    && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(prompt);
+  const searchable = stripRenameClause(prompt);
+  const fieldOperation = /(?:字段|属性|列)/.test(searchable)
+    && /(?:新增|增加|添加|加上|删除|移除|去掉|修改|更改|调整|改)/.test(searchable);
   const title = extractAppRename(prompt);
   if (title) {
     next.app.title = title;
@@ -154,7 +155,7 @@ function modifySchema(schema: AppSchema, prompt: string): AppSchema {
   const descriptionMatch = fieldOperation ? null : prompt.match(/描述(?:改为|改成|为)[：:]?\s*([^\n。；]{2,200})/);
   if (descriptionMatch?.[1]) next.app.description = descriptionMatch[1].trim();
 
-  const wantsAdd = /新增|增加|添加|加一个|加上/.test(prompt);
+  const wantsAdd = /新增|增加|添加|加一个|加上/.test(searchable);
   const addedSpec = extractAddedFieldSpec(prompt);
   if (wantsAdd) {
     if (!addedSpec && /优先级|priority/.test(prompt)) {
@@ -178,7 +179,7 @@ function modifySchema(schema: AppSchema, prompt: string): AppSchema {
     }
   }
 
-  const wantsRemove = /删除|去掉|移除|不需要/.test(prompt);
+  const wantsRemove = /删除|去掉|移除|不需要/.test(searchable);
   if (wantsRemove && entity.fields.length > 2) {
     const removable = entity.fields.find(
       (field) => field.key !== entity.primaryField && field.key !== entity.statusField && (

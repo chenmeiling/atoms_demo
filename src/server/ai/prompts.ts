@@ -84,7 +84,7 @@ action 规则：
   ];
 }
 
-export function buildUserSummary(prompt: string, schema: AppSchema): string {
+export function buildUserSummary(_prompt: string, schema: AppSchema): string {
   const entity = getEntity(schema);
-  return `已根据「${prompt.slice(0, 60)}」生成 ${schema.app.title}，包含 ${entity.fields.length} 个字段，可在右侧预览。`;
+  return `已按需求完成更新：应用「${schema.app.title}」，包含 ${entity.fields.length} 个字段，可在右侧预览。`;
 }

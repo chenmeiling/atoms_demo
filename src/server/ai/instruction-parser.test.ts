@@ -3,6 +3,7 @@ import {
   extractAddedFieldSpec,
   extractAllAddedFieldLabels,
   extractAppRenameTarget,
+  hasRenameIntent,
   toSnakeCaseKey,
 } from "@/server/ai/instruction-parser";
 
@@ -63,5 +64,32 @@ describe("instruction parser", () => {
 
   it("无明确重命名时不误取字段名作为应用名", () => {
     expect(extractAppRenameTarget("增加一个‘验收备注’字段")).toBeNull();
+  });
+
+  it("精确保留中文/英文括号、数字、英文、空格、单双连字符并去除外层引号", () => {
+    for (const prompt of [
+      '把应用名称改成 “新增支持2048-整体回归（1211）”',
+      '把应用名称改成"新增支持2048--整体回归(1211) Demo"',
+      "把应用名称改成“Demo--QA v2.1（回归）”",
+    ]) {
+      expect(extractAppRenameTarget(prompt)).toMatch(/^[^"'“”‘’《》「」]+$/);
+    }
+    expect(extractAppRenameTarget('把应用名称改成 “新增支持2048-整体回归（1211）”'))
+      .toBe("新增支持2048-整体回归（1211）");
+    expect(extractAppRenameTarget('把应用名称改成"新增支持2048--整体回归(1211) Demo"'))
+      .toBe("新增支持2048--整体回归(1211) Demo");
+  });
+
+  it("不把并增加一个等指令残片写入目标名称", () => {
+    expect(extractAppRenameTarget("把应用名称改成“回归看板”，并增加一个“验收备注”字段"))
+      .toBe("回归看板");
+    expect(extractAppRenameTarget("把应用名称改成 回归看板，并增加一个验收备注字段"))
+      .toBe("回归看板");
+  });
+
+  it("只有重命名句式但目标为空时仍识别为重命名意图", () => {
+    expect(hasRenameIntent("把应用名称改成")).toBe(true);
+    expect(extractAppRenameTarget("把应用名称改成")).toBeNull();
+    expect(hasRenameIntent("增加一个验收备注字段")).toBe(false);
   });
 });
